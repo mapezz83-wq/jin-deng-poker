@@ -298,11 +298,12 @@ h1 {
   flex: 0 0 auto;
 }
 .hero-avatar-wrap .bust-badge {
-  top: auto;
-  bottom: 0;
-  left: 0;
+  /* 放在头像上方，避免压住自己的底牌 */
+  top: -7px;
+  bottom: auto;
+  left: 50%;
   right: auto;
-  transform: none;
+  transform: translateX(-50%);
 }
 
 .lobby-seats img, .avatar {
@@ -723,12 +724,16 @@ h1 {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
   transform: translateX(-50%);
+  max-width: min(92vw, 420px);
   padding: 8px 14px;
-  border-radius: 999px;
+  border-radius: 18px;
   background: rgba(20, 14, 10, 0.92);
   border: 1px solid var(--line);
+  text-align: center;
+  line-height: 1.4;
+  pointer-events: none;
   z-index: 20;
 }
 
@@ -834,6 +839,11 @@ h1 {
   place-items: center;
   background: rgba(0, 0, 0, 0.45);
   padding: 20px;
+  animation: summary-in 0.22s ease both;
+}
+@keyframes summary-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .summary-card {
   width: min(360px, 100%);
@@ -1235,4 +1245,21 @@ body.is-immersive #app {
     transition: none !important;
   }
   .card.deal { opacity: 1; transform: none; }
+}
+
+/* 出局次数贴在头像上沿，不再伸到旁边压住名字或底牌 */
+.seat .bust-badge,
+.seat.side-left .bust-badge,
+.seat.side-right .bust-badge,
+.seat.side-top .bust-badge {
+  top: -7px;
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  min-width: 0;
+  padding: 0 3px;
+  height: 14px;
+  line-height: 12px;
+  font-size: 9px;
 }
