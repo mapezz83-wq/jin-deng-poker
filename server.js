@@ -184,6 +184,7 @@ function schedule(room) {
     if (actor.isBot) {
       room.deadline = 0;
       room.timers.act = setTimeout(() => {
+        room.timers.act = null;
         const choice = decideBot(room, actor) || { type: "fold" };
         const result = applyAction(room, actor.id, choice);
         if (!result.ok) autoAct(room, actor.id);
@@ -195,6 +196,7 @@ function schedule(room) {
     const wait = actor.connected ? turnMs : Math.min(DISCONNECT_ACTION_MS, turnMs);
     room.deadline = now + wait;
     room.timers.act = setTimeout(() => {
+      room.timers.act = null;
       autoAct(room, actor.id);
       afterChange(room);
     }, wait);
@@ -205,6 +207,7 @@ function schedule(room) {
     room.deadline = 0;
     if (room.timers.run) return;
     room.timers.run = setTimeout(() => {
+      room.timers.run = null;
       advanceRunout(room);
       afterChange(room);
     }, RUNOUT_MS);
