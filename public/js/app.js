@@ -142,6 +142,7 @@ function connect() {
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
   ws = new WebSocket(wsUrl());
   ws.addEventListener("open", () => {
+    lastPong = Date.now();
     const room = (params.get("room") || loadSaved().code || "").toUpperCase();
     const name = els.name.value.trim() || loadSaved().name;
     if (room && name && loadSaved().playerId && loadSaved().code === room) {
@@ -150,7 +151,10 @@ function connect() {
   });
   ws.addEventListener("message", (event) => {
     const msg = JSON.parse(event.data);
-    if (msg.type === "joined") {
+    if (msg.type === "pong") {
+      lastPong = Date.now();
+      return;
+    } else if (msg.type === "joined") {
       saveSaved({ code: msg.code, playerId: msg.playerId, name: els.name.value.trim() || loadSaved().name, avatar });
       const url = new URL(location.href);
       url.searchParams.set("room", msg.code);
@@ -173,7 +177,40 @@ function connect() {
     }
   });
   ws.addEventListener("close", () => setTimeout(connect, 800));
+  startHeartbeat();
 }
+
+let heartbeatTimer = 0;
+let lastPong = 0;
+
+function startHeartbeat() {
+  if (heartbeatTimer) return;
+  heartbeatTimer = setInterval(() => {
+    if (!ws || ws.readyState !== 1) {
+      connect();
+      return;
+    }
+    if (lastPong && Date.now() - lastPong > 55000) {
+      lastPong = 0;
+      ws.close();
+      return;
+    }
+    ws.send(JSON.stringify({ type: "ping" }));
+  }, 20000);
+}
+
+function wakeConnection() {
+  if (document.visibilityState === "hidden") return;
+  if (!ws || ws.readyState === 2 || ws.readyState === 3) {
+    connect();
+    return;
+  }
+  if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ping" }));
+}
+
+document.addEventListener("visibilitychange", wakeConnection);
+window.addEventListener("pageshow", wakeConnection);
+window.addEventListener("online", wakeConnection);
 
 function send(payload) {
   if (!ws || ws.readyState !== 1) {
