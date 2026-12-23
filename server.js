@@ -511,6 +511,22 @@ function handleMessage(ws, raw) {
     return;
   }
 
+  if (type === "voiceAudio") {
+    if (!room.voice?.has(actor.id)) return;
+    const info = room.voice.get(actor.id);
+    if (info?.muted) return;
+    const data = msg.data;
+    if (typeof data !== "string" || data.length < 4 || data.length > 16000) return;
+    const rate = Number(msg.rate) || 16000;
+    if (!Number.isFinite(rate) || rate < 8000 || rate > 48000) return;
+    for (const id of room.voice.keys()) {
+      if (id === actor.id) continue;
+      const target = socketFor(id);
+      if (target && target.readyState === 1) send(target, { type: "voiceAudio", from: actor.id, data, rate });
+    }
+    return;
+  }
+
   if (type === "voiceSignal") {
     if (!room.voice?.has(actor.id)) return;
     const to = String(msg.to || "");
