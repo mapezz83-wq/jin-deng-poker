@@ -284,7 +284,8 @@ document.getElementById("copy-table-btn").addEventListener("click", copyInvite);
 document.getElementById("copy-code-btn").addEventListener("click", copyCode);
 document.getElementById("rebuy-btn").addEventListener("click", () => send({ type: "rebuy" }));
 document.getElementById("next-btn").addEventListener("click", () => send({ type: "nextHand" }));
-document.getElementById("summary-close").addEventListener("click", () => { els.summary.hidden = true; });
+document.getElementById("summary-close").addEventListener("click", hideSummary);
+els.summary.addEventListener("click", (event) => { if (event.target === els.summary) hideSummary(); });
 document.getElementById("drawer-close").addEventListener("click", closeDrawer);
 document.getElementById("rules-home-btn").addEventListener("click", () => openDrawer("rules"));
 document.getElementById("rules-lobby-btn").addEventListener("click", () => openDrawer("rules"));
@@ -435,7 +436,7 @@ function leaveLocal() {
   url.searchParams.delete("room");
   history.replaceState(null, "", url);
   closeDrawer();
-  els.summary.hidden = true;
+  hideSummary();
   showScreen("home");
 }
 
@@ -868,7 +869,9 @@ function noteBusts(prev) {
   const before = prev?.busts?.length || 0;
   if (!prev || busts.length <= before) return;
   const fresh = busts.slice(before);
-  toast(fresh.map((item) => `${item.name} 筹码已清空`).join("，"));
+  toast(fresh.length > 2
+    ? `${fresh.slice(0, 2).map((item) => item.name).join("、")} 等 ${fresh.length} 人筹码已清空`
+    : fresh.map((item) => `${item.name} 筹码已清空`).join("，"));
 }
 
 function settingsRows() {
@@ -1320,11 +1323,27 @@ function fillDrawer() {
   }
 }
 
+let summaryTimer = 0;
+let summaryHand = 0;
+
+function hideSummary() {
+  clearTimeout(summaryTimer);
+  summaryTimer = 0;
+  els.summary.hidden = true;
+}
+
 function maybeSummary(prev) {
+  // 新一手开始后，上一手的结果弹窗不能再挡住操作按钮
+  if (!els.summary.hidden && state && (state.handNumber !== summaryHand || (state.phase !== "showdown" && state.phase !== "hand_pause" && state.phase !== "lobby"))) {
+    hideSummary();
+  }
   if (!state?.summary) return;
   if (prev && prev.handNumber === state.handNumber && prev.summary) return;
   if (state.phase !== "showdown" && state.phase !== "hand_pause" && state.phase !== "lobby") return;
   els.summary.hidden = false;
+  summaryHand = state.handNumber;
+  clearTimeout(summaryTimer);
+  summaryTimer = setTimeout(hideSummary, 6000);
   els.summaryText.textContent = state.summary.text || state.resultText;
   els.summaryList.innerHTML = "";
   (state.summary.winners || []).forEach((win) => {
