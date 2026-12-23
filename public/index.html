@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#120e0b" />
+    <meta name="description" content="好友联机德州扑克，创建房间后把邀请链接发给朋友即可同桌。" />
+    <title>金灯牌室 · 德州扑克</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./css/app.css" />
+    <link rel="icon" href="./assets/card-back.jpg" />
+    <script>
+      (function () {
+        var vv = window.visualViewport;
+        var w = Math.round((vv && vv.width) || window.innerWidth);
+        var h = Math.round((vv && vv.height) || window.innerHeight);
+        var root = document.documentElement;
+        root.style.setProperty("--app-width", w + "px");
+        root.style.setProperty("--app-height", h + "px");
+        if (w > h && h <= 540) root.classList.add("ui-landscape");
+        if (h < 700) root.classList.add("ui-short");
+        if (w < 380) root.classList.add("ui-narrow");
+        if (w < 340) root.classList.add("ui-tiny");
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app">
+      <section id="home" class="screen home">
+        <div class="home-shade"></div>
+        <div class="home-card">
+          <p class="eyebrow">好友同桌 · 仅用游戏筹码</p>
+          <h1>金灯牌室</h1>
+          <p class="lede">无限注德州扑克。选好名字和头像，创建房间后把邀请链接发给朋友。</p>
+          <button class="btn small fullscreen-btn" type="button">全屏</button>
+          <p class="fullscreen-hint" hidden></p>
+          <label class="field">
+            <span>你的名字</span>
+            <input id="name-input" maxlength="12" autocomplete="nickname" placeholder="怎么称呼你" />
+          </label>
+          <div class="field">
+            <span>头像</span>
+            <div id="avatar-picker" class="avatar-picker"></div>
+          </div>
+          <div class="home-actions">
+            <button id="create-btn" class="btn gold" type="button">创建房间</button>
+            <div class="join-row">
+              <input id="code-input" maxlength="8" autocapitalize="characters" placeholder="房间号" />
+              <button id="join-btn" class="btn" type="button">加入房间</button>
+            </div>
+            <label class="check-line"><input id="spectate-input" type="checkbox" /> 旁观入座，不参与牌局</label>
+          </div>
+          <div class="create-settings">
+            <p class="hint">你是房主。下面按常规现金桌预填，全员使用同一套设置。</p>
+            <label>起始筹码 <input id="create-chips" inputmode="numeric" pattern="[0-9]*" value="2000" /></label>
+            <label>小盲 <input id="create-sb" inputmode="numeric" pattern="[0-9]*" value="10" /></label>
+            <label>大盲 <input id="create-bb" inputmode="numeric" pattern="[0-9]*" value="20" /></label>
+            <label>前注 <input id="create-ante" inputmode="numeric" pattern="[0-9]*" value="0" /></label>
+            <label>思考时间 <input id="create-turn" inputmode="numeric" pattern="[0-9]*" value="25" /></label>
+            <label>人数上限 <input id="create-max" inputmode="numeric" pattern="[0-9]*" value="9" /></label>
+          </div>
+          <details class="create-more">
+            <summary>更多牌桌设置</summary>
+            <div class="create-settings">
+              <label>盲注上涨
+                <select id="create-blind-up">
+                  <option value="off">不自动上涨</option>
+                  <option value="hands">按手数上涨</option>
+                  <option value="minutes">按时间上涨</option>
+                </select>
+              </label>
+              <label>上涨间隔 <input id="create-blind-every" inputmode="numeric" pattern="[0-9]*" value="10" /></label>
+              <label>级别方式
+                <select id="create-blind-step">
+                  <option value="double">每级翻倍</option>
+                  <option value="add">每级加上起始盲注</option>
+                </select>
+              </label>
+              <label>中途入座
+                <select id="create-late">
+                  <option value="1">允许，下一手入座</option>
+                  <option value="0">不允许</option>
+                </select>
+              </label>
+              <label>补码
+                <select id="create-rebuy">
+                  <option value="1">允许</option>
+                  <option value="0">不允许</option>
+                </select>
+              </label>
+              <label>摊牌停留 <input id="create-show" inputmode="numeric" pattern="[0-9]*" value="8" /></label>
+              <label>下一手间隔 <input id="create-next" inputmode="numeric" pattern="[0-9]*" value="8" /></label>
+            </div>
+          </details>
+          <button id="rules-home-btn" class="text-btn" type="button">牌型说明</button>
+          <p id="home-error" class="error" role="alert"></p>
+        </div>
+      </section>
+
+      <section id="lobby" class="screen lobby" hidden>
+        <header class="lobby-top">
+          <div>
+            <p class="eyebrow">房间号</p>
+            <strong id="lobby-code" class="room-code">-----</strong>
+          </div>
+          <div class="lobby-share">
+            <button id="copy-code-btn" class="btn small" type="button">复制房间号</button>
+            <button id="copy-btn" class="btn small" type="button">复制邀请链接</button>
+          </div>
+        </header>
+        <p id="copy-hint" class="hint"></p>
+        <div class="lobby-actions">
+          <button id="bot-btn" class="btn" type="button" hidden>添加电脑</button>
+          <button id="sit-btn" class="btn" type="button" hidden>入座</button>
+          <button id="start-btn" class="btn gold" type="button" hidden>开始</button>
+          <button id="rematch-btn" class="btn" type="button" hidden>再来一局</button>
+          <button id="leave-lobby-btn" class="btn ghost" type="button">离开</button>
+        </div>
+        <div class="lobby-body">
+        <ul id="lobby-seats" class="lobby-seats"></ul>
+        <p id="spectator-line" class="hint"></p>
+        <p id="settings-readonly" class="hint"></p>
+        <dl id="lobby-settings-line" class="settings-summary"></dl>
+        <form id="settings-form" class="settings" hidden>
+          <label>起始筹码 <input name="startingChips" inputmode="numeric" pattern="[0-9]*" /></label>
+          <label>小盲 <input name="smallBlind" inputmode="numeric" pattern="[0-9]*" /></label>
+          <label>大盲 <input name="bigBlind" inputmode="numeric" pattern="[0-9]*" /></label>
+          <label>前注 <input name="ante" inputmode="numeric" pattern="[0-9]*" /></label>
+          <label>思考时间（秒） <input name="turnSeconds" inputmode="numeric" pattern="[0-9]*" /></label>
+          <label>人数上限 <input name="maxPlayers" inputmode="numeric" pattern="[0-9]*" /></label>
+          <label>盲注上涨
+            <select name="blindUp">
+              <option value="off">不自动上涨</option>
+              <option value="hands">按手数上涨</option>
+              <option value="minutes">按时间上涨</option>
+            </select>
+          </label>
+          <label>上涨间隔 <input name="blindEvery" inputmode="numeric" pattern="[0-9]*" /></label>
+          <label>级别方式
+            <select name="blindStep">
+              <option value="double">每级翻倍</option>
+              <option value="add">每级加上起始盲注</option>
+            </select>
+          </label>
+          <label>中途入座
+            <select name="allowLateJoin">
+              <option value="1">允许，下一手入座</option>
+              <option value="0">不允许</option>
+            </select>
+          </label>
+          <label>补码
+            <select name="allowRebuy">
+              <option value="1">允许</option>
+              <option value="0">不允许</option>
+            </select>
+          </label>
+          <label>摊牌停留（秒） <input name="showdownSeconds" inputmode="numeric" pattern="[0-9]*" /></label>
+          <label>下一手间隔（秒） <input name="nextHandSeconds" inputmode="numeric" pattern="[0-9]*" /></label>
+          <button class="btn small" type="submit">保存设置</button>
+        </form>
+        <div class="voice-bar" id="lobby-voice">
+          <button id="lobby-voice-join" class="btn small" type="button">加入语音</button>
+          <button id="lobby-voice-mute" class="btn small" type="button" hidden>闭麦</button>
+          <button id="lobby-voice-leave" class="btn small" type="button" hidden>离开语音</button>
+          <span id="lobby-voice-status">语音未加入</span>
+        </div>
+        <div class="lobby-tools">
+          <button class="btn small fullscreen-btn" type="button">全屏</button>
+          <button id="rules-lobby-btn" class="btn small" type="button">牌型说明</button>
+          <button id="log-lobby-btn" class="btn small" type="button">记录</button>
+          <button id="board-lobby-btn" class="btn small" type="button">积分榜</button>
+          <button id="chat-lobby-btn" class="btn small" type="button">聊天</button>
+        </div>
+        <p class="fine">房主设置全员统一。开局前可改。中途入座和补码以本桌设置为准。</p>
+        </div>
+      </section>
+
+      <section id="table-screen" class="screen table-screen" hidden>
+        <div class="table-chrome-top">
+        <header class="table-top">
+          <button id="leave-table-btn" class="icon-btn" type="button">离开</button>
+          <div class="table-meta">
+            <span id="table-code"></span>
+            <span id="hand-label">等待开局</span>
+          </div>
+          <button id="copy-table-btn" class="icon-btn" type="button">邀请</button>
+        </header>
+        <div class="voice-bar" id="table-voice">
+          <button id="table-voice-join" class="btn small" type="button">加入语音</button>
+          <button id="table-voice-mute" class="btn small" type="button" hidden>闭麦</button>
+          <button id="table-voice-leave" class="btn small" type="button" hidden>离开语音</button>
+          <span id="table-voice-status">语音未加入</span>
+        </div>
+        <div class="tool-row">
+          <button id="fullscreen-table-btn" class="icon-btn fullscreen-btn" type="button">全屏</button>
+          <button id="mute-btn" class="icon-btn" type="button">声音</button>
+          <button id="log-btn" class="icon-btn" type="button">记录</button>
+          <button id="chat-btn" class="icon-btn" type="button">聊天</button>
+          <button id="rules-btn" class="icon-btn" type="button">牌型</button>
+          <button id="board-btn" class="icon-btn" type="button">积分</button>
+        </div>
+        <p class="fullscreen-hint" hidden></p>
+        </div>
+
+        <div class="table-stage">
+          <div class="table-rail">
+            <div class="table-felt">
+              <div class="felt-light"></div>
+              <div id="pot" class="pot">
+                <span class="pot-label">底池</span>
+                <strong id="pot-amount">0</strong>
+                <div id="pot-chips" class="chip-stack"></div>
+                <div id="side-pots" class="side-pots"></div>
+              </div>
+              <div id="community" class="community"></div>
+              <div id="banner" class="banner" hidden></div>
+            </div>
+          </div>
+          <div id="seats" class="seats"></div>
+          <div id="fly-layer" class="fly-layer"></div>
+          <div id="react-layer" class="react-layer"></div>
+        </div>
+
+        <div class="table-chrome-bottom">
+        <div id="hero-bar" class="hero-bar">
+          <div class="hero-avatar-wrap">
+            <img id="hero-avatar" class="avatar hero-avatar" alt="" />
+          </div>
+          <div id="hero-cards" class="hero-cards"></div>
+          <div class="hero-info">
+            <strong id="hero-name"></strong>
+            <span id="hero-chips"></span>
+            <span id="hero-hint"></span>
+          </div>
+          <div id="timer" class="timer" hidden><span id="timer-text">20</span></div>
+        </div>
+
+        <div class="emoji-row" id="emoji-row">
+          <button type="button" data-emoji="👍">👍</button>
+          <button type="button" data-emoji="😂">😂</button>
+          <button type="button" data-emoji="😮">😮</button>
+          <button type="button" data-emoji="🔥">🔥</button>
+          <button type="button" data-emoji="👏">👏</button>
+          <button type="button" data-emoji="😎">😎</button>
+        </div>
+
+        <div id="actions" class="actions">
+          <div id="wait-line" class="wait-line">等待其他玩家</div>
+          <div id="action-row" class="action-row" hidden>
+            <button id="fold-btn" class="btn danger" type="button">弃牌</button>
+            <button id="check-btn" class="btn" type="button">过牌</button>
+            <button id="raise-btn" class="btn gold" type="button">加注</button>
+            <button id="allin-btn" class="btn dark" type="button">全下</button>
+          </div>
+          <div id="raise-panel" class="raise-panel" hidden>
+            <div class="raise-readout">
+              <span>加注到</span>
+              <strong id="raise-value">40</strong>
+            </div>
+            <input id="raise-slider" type="range" min="40" max="2000" value="40" />
+            <div class="raise-confirm">
+              <button id="raise-cancel" class="btn ghost" type="button">取消</button>
+              <button id="raise-ok" class="btn gold" type="button">确认加注</button>
+            </div>
+          </div>
+          <div class="pause-row">
+            <button id="rebuy-btn" class="btn gold" type="button" hidden>补码</button>
+            <button id="next-btn" class="btn gold" type="button" hidden>下一手</button>
+            <button id="sit-table-btn" class="btn" type="button" hidden>入座</button>
+          </div>
+        </div>
+        </div>
+      </section>
+
+      <aside id="drawer" class="drawer" hidden>
+        <header>
+          <strong id="drawer-title">记录</strong>
+          <button id="drawer-close" class="icon-btn" type="button">关闭</button>
+        </header>
+        <div id="drawer-body" class="drawer-body"></div>
+        <form id="chat-form" class="chat-form" hidden>
+          <input id="chat-input" maxlength="80" placeholder="说一句…" />
+          <button class="btn small" type="submit">发送</button>
+        </form>
+      </aside>
+
+      <div id="summary" class="summary" hidden>
+        <div class="summary-card">
+          <p class="eyebrow">这手结果</p>
+          <h2 id="summary-text"></h2>
+          <ul id="summary-list"></ul>
+          <button id="summary-close" class="btn gold" type="button">知道了</button>
+        </div>
+      </div>
+
+      <div id="toast" class="toast" hidden></div>
+    </div>
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
