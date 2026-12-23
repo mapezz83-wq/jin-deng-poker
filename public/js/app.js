@@ -168,6 +168,8 @@ function connect() {
       leaveLocal();
     } else if (msg.type === "voiceSignal") {
       voice.onSignal(msg.from, msg.data);
+    } else if (msg.type === "voiceAudio") {
+      voice.onAudio(msg.from, msg.data, msg.rate);
     }
   });
   ws.addEventListener("close", () => setTimeout(connect, 800));

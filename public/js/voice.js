@@ -7,7 +7,6 @@ export function createVoice({ send, toast, getSelfId }) {
   let speaking = false;
   let audioCtx = null;
   let speakTimer = 0;
-  const peers = new Map();
   const remoteSpeaking = new Map();
 
   function statusText(voice) {
@@ -63,6 +62,12 @@ export function createVoice({ send, toast, getSelfId }) {
       return;
     }
     try {
+      audioCtx ||= new AudioContext();
+      if (audioCtx.state === "suspended") await audioCtx.resume();
+    } catch {
+      /* 播放通道稍后仍会再试 */
+    }
+    try {
       localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     } catch (error) {
       const name = error && error.name;
@@ -79,6 +84,7 @@ export function createVoice({ send, toast, getSelfId }) {
     muted = false;
     send({ type: "voiceJoin" });
     startMeter();
+    startCapture();
     paint([]);
   }
 
@@ -100,7 +106,8 @@ export function createVoice({ send, toast, getSelfId }) {
     speaking = false;
     clearInterval(speakTimer);
     speakTimer = 0;
-    for (const id of [...peers.keys()]) closePeer(id);
+    stopCapture();
+    playheads.clear();
     localStream?.getTracks().forEach((track) => track.stop());
     localStream = null;
     remoteSpeaking.clear();
@@ -136,100 +143,124 @@ export function createVoice({ send, toast, getSelfId }) {
     }
   }
 
-  function closePeer(id) {
-    const peer = peers.get(id);
-    if (!peer) return;
-    peer.pc.close();
-    peer.audio?.remove();
-    peers.delete(id);
-    remoteSpeaking.delete(id);
+  let captureNode = null;
+  let captureSource = null;
+  let captureSink = null;
+  const playheads = new Map();
+  const voiceIds = new Set();
+
+  function stopCapture() {
+    try { captureNode?.disconnect(); } catch {}
+    try { captureSource?.disconnect(); } catch {}
+    try { captureSink?.disconnect(); } catch {}
+    if (captureNode) captureNode.onaudioprocess = null;
+    captureNode = null;
+    captureSource = null;
+    captureSink = null;
   }
 
-  function ensurePeer(id, politeOffer) {
-    if (peers.has(id) || !localStream) return peers.get(id);
-    const pc = new RTCPeerConnection(ICE);
-    const audio = document.createElement("audio");
-    audio.autoplay = true;
-    audio.playsInline = true;
-    audio.setAttribute("playsinline", "");
-    document.body.appendChild(audio);
-    localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
-    pc.onicecandidate = (event) => {
-      if (event.candidate) send({ type: "voiceSignal", to: id, data: { kind: "ice", candidate: event.candidate } });
-    };
-    pc.ontrack = (event) => {
-      audio.srcObject = event.streams[0];
-      audio.play().catch(() => {});
-      watchRemote(id, event.streams[0]);
-    };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "failed" || pc.connectionState === "closed") closePeer(id);
-    };
-    peers.set(id, { pc, audio });
-    if (politeOffer) {
-      pc.createOffer()
-        .then((offer) => pc.setLocalDescription(offer))
-        .then(() => send({ type: "voiceSignal", to: id, data: { kind: "offer", sdp: pc.localDescription } }))
-        .catch(() => toast("语音连接没有建立成功"));
+  function downsample(input, fromRate, toRate) {
+    if (!fromRate || fromRate === toRate) return input;
+    const ratio = fromRate / toRate;
+    const length = Math.max(1, Math.floor(input.length / ratio));
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i++) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(input.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      for (let j = start; j < end; j++) sum += input[j];
+      out[i] = sum / (end - start);
     }
-    return peers.get(id);
+    return out;
   }
 
-  function watchRemote(id, stream) {
+  function encodePcm(floats) {
+    const bytes = new Uint8Array(floats.length * 2);
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i < floats.length; i++) {
+      const s = Math.max(-1, Math.min(1, floats[i]));
+      view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    }
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function decodePcm(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const view = new DataView(bytes.buffer);
+    const out = new Float32Array(Math.floor(bytes.length / 2));
+    for (let i = 0; i < out.length; i++) out[i] = view.getInt16(i * 2, true) / 0x8000;
+    return out;
+  }
+
+  function startCapture() {
+    stopCapture();
     try {
       audioCtx ||= new AudioContext();
-      const source = audioCtx.createMediaStreamSource(stream);
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 512;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.fftSize);
-      const timer = setInterval(() => {
-        if (!peers.has(id)) {
-          clearInterval(timer);
-          return;
-        }
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (const value of data) {
-          const n = (value - 128) / 128;
-          sum += n * n;
-        }
-        remoteSpeaking.set(id, Math.sqrt(sum / data.length) > 0.04);
-      }, 200);
-    } catch { /* 远端音量检测失败不影响收听 */ }
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+      captureSource = audioCtx.createMediaStreamSource(localStream);
+      captureNode = audioCtx.createScriptProcessor(2048, 1, 1);
+      captureSink = audioCtx.createGain();
+      captureSink.gain.value = 0;
+      captureNode.onaudioprocess = (event) => {
+        if (!joined || muted || !localStream) return;
+        const input = event.inputBuffer.getChannelData(0);
+        const pcm = downsample(input, audioCtx.sampleRate, 16000);
+        send({ type: "voiceAudio", rate: 16000, data: encodePcm(pcm) });
+      };
+      captureSource.connect(captureNode);
+      captureNode.connect(captureSink);
+      captureSink.connect(audioCtx.destination);
+    } catch {
+      toast("语音发送没有启动成功");
+    }
   }
 
-  async function onSignal(from, data) {
-    if (!joined || !localStream) return;
-    const peer = ensurePeer(from, false);
-    const pc = peer.pc;
+  function playRemote(from, data, rate) {
+    if (!joined || from === getSelfId() || typeof data !== "string") return;
     try {
-      if (data.kind === "offer") {
-        await pc.setRemoteDescription(data.sdp);
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        send({ type: "voiceSignal", to: from, data: { kind: "answer", sdp: pc.localDescription } });
-      } else if (data.kind === "answer") {
-        if (pc.signalingState !== "stable") await pc.setRemoteDescription(data.sdp);
-      } else if (data.kind === "ice" && data.candidate) {
-        await pc.addIceCandidate(data.candidate);
-      }
+      audioCtx ||= new AudioContext();
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+      const pcm = decodePcm(data);
+      if (!pcm.length) return;
+      const sampleRate = Number(rate) || 16000;
+      const buffer = audioCtx.createBuffer(1, pcm.length, sampleRate);
+      buffer.copyToChannel(pcm, 0);
+      const src = audioCtx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(audioCtx.destination);
+      const now = audioCtx.currentTime;
+      let at = playheads.get(from) || 0;
+      if (at < now + 0.04 || at > now + 0.6) at = now + 0.08;
+      src.start(at);
+      playheads.set(from, at + buffer.duration);
+      let sum = 0;
+      for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
+      remoteSpeaking.set(from, Math.sqrt(sum / pcm.length) > 0.04);
     } catch {
-      toast("语音信令处理失败");
+      /* 单段声音失败不影响后面的声音 */
     }
+  }
+
+  async function onSignal() {}
+
+  function onAudio(from, data, rate) {
+    if (!voiceIds.size || voiceIds.has(from)) playRemote(from, data, rate);
   }
 
   function sync(voice) {
     paint(voice);
+    voiceIds.clear();
+    for (const item of voice || []) voiceIds.add(item.id);
     if (!joined) return;
-    const selfId = getSelfId();
-    const ids = new Set((voice || []).map((item) => item.id));
-    for (const id of [...peers.keys()]) {
-      if (!ids.has(id)) closePeer(id);
-    }
-    for (const item of voice || []) {
-      if (item.id === selfId || peers.has(item.id)) continue;
-      ensurePeer(item.id, selfId < item.id);
+    for (const id of [...playheads.keys()]) {
+      if (!voiceIds.has(id)) {
+        playheads.delete(id);
+        remoteSpeaking.delete(id);
+      }
     }
   }
 
@@ -243,9 +274,10 @@ export function createVoice({ send, toast, getSelfId }) {
 
   return {
     onSignal,
+    onAudio,
     sync,
     leave,
     isJoined: () => joined,
-    peerStates: () => [...peers.entries()].map(([id, peer]) => ({ id, state: peer.pc.connectionState })),
+    peerStates: () => [],
   };
 }
